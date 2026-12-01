@@ -1,0 +1,1 @@
+It's a business voice agent, where the agent calls to the customers and then creates the dashboards.
