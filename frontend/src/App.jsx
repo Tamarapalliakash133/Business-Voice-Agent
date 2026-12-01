@@ -11,6 +11,19 @@ function initials(name = "?") {
     .join("") || "?";
 }
 
+const AVATAR_GRADIENTS = [
+  "linear-gradient(135deg, #6366f1, #38bdf8)",
+  "linear-gradient(135deg, #10b981, #14b8a6)",
+  "linear-gradient(135deg, #ec4899, #8b5cf6)",
+  "linear-gradient(135deg, #f59e0b, #ef4444)",
+];
+
+function avatarBg(name = "") {
+  let sum = 0;
+  for (let i = 0; i < name.length; i++) sum += name.charCodeAt(i);
+  return AVATAR_GRADIENTS[sum % AVATAR_GRADIENTS.length];
+}
+
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem("token") || "");
   const [user, setUser] = useState(null);
@@ -374,36 +387,36 @@ export default function App() {
           <>
             {/* KPIs */}
             <div className="kpi-grid">
-              <div className="card kpi-card">
+              <div className="card kpi-card kpi-1">
                 <div className="kpi-top">
                   <span>Total Leads</span>
-                  <span className="mono">{dashboard.metrics.completed} done</span>
+                  <span className="mono" style={{ color: "#0284c7" }}>{dashboard.metrics.completed} done</span>
                 </div>
-                <div className="kpi-value">{dashboard.metrics.total_leads}</div>
+                <div className="kpi-value" style={{ color: "#0369a1" }}>{dashboard.metrics.total_leads}</div>
                 <div className="kpi-sub">Queued & processed contacts</div>
               </div>
-              <div className="card kpi-card">
+              <div className="card kpi-card kpi-2">
                 <div className="kpi-top">
                   <span>Interested</span>
-                  <span style={{ color: "#34d399" }}>{interestedPct}%</span>
+                  <span style={{ color: "#059669" }}>{interestedPct}%</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#34d399" }}>{dashboard.metrics.interested}</div>
+                <div className="kpi-value" style={{ color: "#047857" }}>{dashboard.metrics.interested}</div>
                 <div className="kpi-sub">High or medium buying intent</div>
               </div>
-              <div className="card kpi-card">
+              <div className="card kpi-card kpi-3">
                 <div className="kpi-top">
                   <span>Wants Demo</span>
-                  <span style={{ color: "#a5b4fc" }}>Hot</span>
+                  <span style={{ color: "#9333ea" }}>Hot</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#a5b4fc" }}>{dashboard.metrics.wants_demo}</div>
+                <div className="kpi-value" style={{ color: "#7e22ce" }}>{dashboard.metrics.wants_demo}</div>
                 <div className="kpi-sub">Requested live product walkthrough</div>
               </div>
-              <div className="card kpi-card">
+              <div className="card kpi-card kpi-4">
                 <div className="kpi-top">
                   <span>Ready to Buy</span>
-                  <span style={{ color: "#fbbf24" }}>Priority</span>
+                  <span style={{ color: "#d97706" }}>Priority</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#fbbf24" }}>{dashboard.metrics.ready_to_buy}</div>
+                <div className="kpi-value" style={{ color: "#b45309" }}>{dashboard.metrics.ready_to_buy}</div>
                 <div className="kpi-sub">Ready for immediate closing</div>
               </div>
             </div>
@@ -465,7 +478,9 @@ export default function App() {
                         <tr key={l.id}>
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                              <div className="avatar">{initials(l.name)}</div>
+                              <div className="avatar" style={{ background: avatarBg(l.name), color: "#fff" }}>
+                                {initials(l.name)}
+                              </div>
                               <span style={{ fontWeight: 600 }}>{l.name}</span>
                             </div>
                           </td>
