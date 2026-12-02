@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import audioop
+import base64
 import io
 import logging
 import re
@@ -34,6 +35,22 @@ def _mulaw_to_wav_bytes(mulaw_bytes: bytes, sample_rate: int = 8000) -> bytes:
     return buf.getvalue()
 
 
+def _wav_to_mulaw_8k(audio_bytes: bytes) -> bytes:
+    """Strip WAV header and convert PCM audio to raw 8kHz mono mu-law for Vobiz playAudio."""
+    if not audio_bytes.startswith(b"RIFF"):
+        return audio_bytes
+    with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+        channels = wf.getnchannels()
+        sampwidth = wf.getsampwidth()
+        framerate = wf.getframerate()
+        pcm = wf.readframes(wf.getnframes())
+    if channels > 1:
+        pcm = audioop.tomono(pcm, sampwidth, 0.5, 0.5)
+    if framerate != 8000:
+        pcm, _ = audioop.ratecv(pcm, sampwidth, 1, framerate, 8000, None)
+    return audioop.lin2ulaw(pcm, sampwidth)
+
+
 class SarvamVoicePipeline:
     """
     Full-duplex voice pipeline routed through Rapid Router (https://rapidrouter.ai/api/v1):
@@ -54,6 +71,7 @@ class SarvamVoicePipeline:
         lead_name: str,
         send_audio_cb: Callable[[bytes], Awaitable[None]],
         hangup_cb: Callable[[str], Awaitable[None]],
+        clear_audio_cb: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.settings = get_settings()
         self.agent = agent
@@ -61,6 +79,7 @@ class SarvamVoicePipeline:
         self.lead_name = lead_name
         self.send_audio_cb = send_audio_cb
         self.hangup_cb = hangup_cb
+        self.clear_audio_cb = clear_audio_cb
 
         self.transcript: list[dict[str, str]] = []
         self._speaking_task: asyncio.Task[None] | None = None
@@ -82,10 +101,10 @@ class SarvamVoicePipeline:
             "This call may be recorded for quality purposes. Do you have a quick minute to chat?"
         )
 
-    async def synthesize_and_stream(self, text: str) -> None:
-        """Synthesize a sentence via Rapid Router Sarvam TTS (sarvam/bulbul-v3) and stream audio."""
+    async def _fetch_tts_mulaw(self, text: str) -> bytes:
+        """Synthesize a single clause via Rapid Router TTS and return raw 8kHz mu-law bytes."""
         if self._closed or not text.strip():
-            return
+            return b""
         resp = await self._http.post(
             "/audio/speech",
             json={
@@ -96,25 +115,41 @@ class SarvamVoicePipeline:
             },
         )
         resp.raise_for_status()
-        audio_bytes = resp.content
-        chunk_size = 3200
-        for i in range(0, len(audio_bytes), chunk_size):
+        payload = resp.json()
+        b64_audio = (payload.get("data") or {}).get("audio") or payload.get("audio") or ""
+        if not b64_audio:
+            logger.error("RapidRouter TTS returned no audio: %s", payload)
+            return b""
+        wav_bytes = base64.b64decode(b64_audio)
+        return _wav_to_mulaw_8k(wav_bytes)
+
+    async def _stream_mulaw_audio(self, mulaw_bytes: bytes) -> None:
+        chunk_size = 1600  # 200ms at 8kHz mu-law
+        for i in range(0, len(mulaw_bytes), chunk_size):
             if self._closed:
                 break
-            await self.send_audio_cb(audio_bytes[i : i + chunk_size])
+            await self.send_audio_cb(mulaw_bytes[i : i + chunk_size])
+
+    async def synthesize_and_stream(self, text: str) -> None:
+        """Synthesize a single clause and stream audio chunks."""
+        mulaw_bytes = await self._fetch_tts_mulaw(text)
+        if mulaw_bytes:
+            await self._stream_mulaw_audio(mulaw_bytes)
 
     async def transcribe_chunk(self, mulaw_bytes: bytes) -> str:
         """Transcribe buffered speech via Rapid Router Sarvam STT (sarvam/saarika-v2)."""
         wav_bytes = _mulaw_to_wav_bytes(mulaw_bytes)
-        files = {"file": ("audio.wav", wav_bytes, "audio/wav")}
-        data = {
-            "model": self.settings.SARVAM_STT_MODEL,
-            "language": self.settings.SARVAM_LANGUAGE_CODE,
-        }
-        resp = await self._http.post("/audio/transcriptions", data=data, files=files)
+        resp = await self._http.post(
+            "/audio/transcriptions",
+            json={
+                "model": self.settings.SARVAM_STT_MODEL,
+                "audio_b64": base64.b64encode(wav_bytes).decode("utf-8"),
+                "language": self.settings.SARVAM_LANGUAGE_CODE,
+            },
+        )
         resp.raise_for_status()
         payload = resp.json()
-        return (payload.get("text") or "").strip()
+        return ((payload.get("data") or {}).get("text") or payload.get("text") or "").strip()
 
     async def speak_greeting(self) -> None:
         greeting = self.build_ai_disclosure()
@@ -134,6 +169,8 @@ class SarvamVoicePipeline:
                 self.agent.record_assistant_spoken(partial)
                 self.transcript.append({"role": "assistant", "text": partial})
             raise
+        except Exception:
+            logger.exception("Error while speaking greeting")
         finally:
             self._is_speaking = False
 
@@ -148,6 +185,8 @@ class SarvamVoicePipeline:
                 await self._speaking_task
             except asyncio.CancelledError:
                 pass
+            if self.clear_audio_cb:
+                await self.clear_audio_cb()
 
     async def on_stt_event(self, event_type: str, text: str = "") -> None:
         """
@@ -193,17 +232,48 @@ class SarvamVoicePipeline:
         self._speaking_task = asyncio.create_task(self._respond_to_user(user_text))
 
     async def _respond_to_user(self, user_text: str) -> None:
+        """
+        Pipelined streaming response:
+          1. LLM streams tokens and emits clauses immediately.
+          2. Each clause is dispatched to TTS concurrently as it forms (prefetching next clause while current plays).
+          3. Audio chunks play in strict order and cancel cleanly on barge-in.
+        """
         self._is_speaking = True
         self._spoken_sentences = []
+        tts_queue: asyncio.Queue[tuple[str, asyncio.Task[bytes]] | None] = asyncio.Queue()
+        pending_tts_tasks: list[asyncio.Task[bytes]] = []
+
+        async def produce_clauses() -> None:
+            try:
+                async for clause in self.agent.stream_reply_sentences(user_text):
+                    if self._closed:
+                        break
+                    task = asyncio.create_task(self._fetch_tts_mulaw(clause))
+                    pending_tts_tasks.append(task)
+                    await tts_queue.put((clause, task))
+            finally:
+                await tts_queue.put(None)
+
+        producer_task = asyncio.create_task(produce_clauses())
         try:
-            async for sentence in self.agent.stream_reply_sentences(user_text):
-                if self._closed:
+            while not self._closed:
+                item = await tts_queue.get()
+                if item is None:
                     break
-                await self.synthesize_and_stream(sentence)
-                self._spoken_sentences.append(sentence)
+                clause, tts_task = item
+                mulaw_bytes = await tts_task
+                if mulaw_bytes and not self._closed:
+                    await self._stream_mulaw_audio(mulaw_bytes)
+                    self._spoken_sentences.append(clause)
         except asyncio.CancelledError:
             logger.debug("Assistant response cancelled due to barge-in")
+        except Exception:
+            logger.exception("Error during pipelined LLM/TTS response")
         finally:
+            producer_task.cancel()
+            for t in pending_tts_tasks:
+                if not t.done():
+                    t.cancel()
             spoken = " ".join(self._spoken_sentences).strip()
             if spoken:
                 self.agent.record_assistant_spoken(spoken)
@@ -249,8 +319,15 @@ class SarvamVoicePipeline:
                         segment = bytes(speech_buf)
                         speech_buf.clear()
                         if len(segment) > 1600:
-                            text = await self.transcribe_chunk(segment)
-                            if text:
-                                await self.on_stt_event("TRANSCRIPT", text)
+                            try:
+                                text = await self.transcribe_chunk(segment)
+                                if text:
+                                    await self.on_stt_event("TRANSCRIPT", text)
+                            except Exception:
+                                logger.exception("STT transcription failed for segment")
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            logger.exception("Unhandled error in STT loop")
         finally:
             await self._http.aclose()

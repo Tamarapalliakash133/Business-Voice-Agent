@@ -1,6 +1,8 @@
+import asyncio
 import csv
 import io
 import json
+import logging
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -9,8 +11,10 @@ from backend.app.api.deps import get_current_user
 from backend.app.db.models import Call, Campaign, Lead, User
 from backend.app.db.session import get_db
 from backend.app.services.compliance import is_dnc, normalize_phone
+from backend.app.services.vobiz import check_public_webhook_reachable
 from backend.app.workers.tasks import dispatch_campaign_batch, place_single_call
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/campaigns", tags=["campaigns"])
 
 
@@ -144,7 +148,7 @@ def pause_campaign(campaign_id: int, user: User = Depends(get_current_user), db:
 
 
 @router.post("/{campaign_id}/test-call")
-def trigger_single_test_call(
+async def trigger_single_test_call(
     campaign_id: int,
     body: TestCallRequest,
     user: User = Depends(get_current_user),
@@ -153,6 +157,12 @@ def trigger_single_test_call(
     campaign = db.query(Campaign).filter(Campaign.id == campaign_id, Campaign.user_id == user.id).first()
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
+
+    try:
+        await check_public_webhook_reachable()
+    except Exception as exc:
+        logger.error("Test call preflight failed: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
 
     lead = Lead(
         campaign_id=campaign.id,
@@ -167,8 +177,12 @@ def trigger_single_test_call(
     db.add(lead)
     db.commit()
     db.refresh(lead)
-    place_single_call.delay(lead.id)
-    return {"lead_id": lead.id, "status": "queued"}
+    try:
+        call_id = await asyncio.to_thread(place_single_call, lead.id)
+    except Exception as exc:
+        logger.error("Test call Vobiz initiation failed: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"lead_id": lead.id, "call_id": call_id, "status": "calling"}
 
 
 @router.get("/{campaign_id}/dashboard")

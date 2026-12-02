@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from contextlib import asynccontextmanager
 import json
 import logging
 from pathlib import Path
@@ -27,7 +28,13 @@ from backend.app.workers.tasks import apply_call_outcome_and_retry, run_post_cal
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-app = FastAPI(title=settings.APP_NAME)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -47,11 +54,6 @@ app.include_router(webhooks.router)
 _FRONTEND_DIST = Path(_REPO_ROOT) / "frontend" / "dist"
 if (_FRONTEND_DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=str(_FRONTEND_DIST / "assets")), name="frontend-assets")
-
-
-@app.on_event("startup")
-def on_startup() -> None:
-    init_db()
 
 
 @app.get("/")
@@ -85,10 +87,12 @@ async def voice_stream_ws(websocket: WebSocket, call_id: int) -> None:
         user = db.query(User).filter(User.id == campaign.user_id).one()
 
         audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        stream_id_holder = {"id": ""}
 
         async def send_audio(audio_bytes: bytes) -> None:
             payload = {
                 "event": "playAudio",
+                "streamId": stream_id_holder["id"],
                 "media": {
                     "contentType": "audio/x-mulaw",
                     "sampleRate": 8000,
@@ -96,6 +100,12 @@ async def voice_stream_ws(websocket: WebSocket, call_id: int) -> None:
                 },
             }
             await websocket.send_text(json.dumps(payload))
+
+        async def clear_audio() -> None:
+            if stream_id_holder["id"]:
+                await websocket.send_text(
+                    json.dumps({"event": "clearAudio", "streamId": stream_id_holder["id"]})
+                )
 
         async def hangup(reason: str) -> None:
             if reason == "voicemail":
@@ -121,31 +131,49 @@ async def voice_stream_ws(websocket: WebSocket, call_id: int) -> None:
             lead_name=lead.name,
             send_audio_cb=send_audio,
             hangup_cb=hangup,
+            clear_audio_cb=clear_audio,
         )
 
         stt_task = asyncio.create_task(pipeline.run_stt_loop(audio_queue))
-        await pipeline.speak_greeting()
+        greeting_started = False
 
         try:
             while True:
                 raw = await websocket.receive_text()
                 msg = json.loads(raw)
                 event = msg.get("event")
-                if event == "media":
+                if event == "start":
+                    start_obj = msg.get("start") or {}
+                    stream_id_holder["id"] = start_obj.get("streamId") or msg.get("streamId") or ""
+                    logger.info("Vobiz stream started for call %s (streamId=%s)", call_id, stream_id_holder["id"])
+                    if not greeting_started:
+                        greeting_started = True
+                        await pipeline.speak_greeting()
+                elif event == "media":
+                    if not greeting_started:
+                        greeting_started = True
+                        stream_id_holder["id"] = stream_id_holder["id"] or msg.get("streamId") or ""
+                        await pipeline.speak_greeting()
                     b64_audio = msg.get("media", {}).get("payload", "")
                     if b64_audio:
                         await audio_queue.put(base64.b64decode(b64_audio))
                 elif event == "stop":
+                    logger.info("Vobiz stream stopped for call %s", call_id)
                     break
         except WebSocketDisconnect:
             logger.info("Vobiz stream disconnected for call %s", call_id)
+        except Exception:
+            logger.exception("Unhandled error in Vobiz WebSocket for call %s", call_id)
         finally:
             await audio_queue.put(None)
             stt_task.cancel()
             call.transcript = pipeline.transcript
             db.commit()
             if pipeline.transcript:
-                run_post_call_analysis.delay(call.id)
+                try:
+                    run_post_call_analysis.delay(call.id)
+                except Exception:
+                    asyncio.create_task(asyncio.to_thread(run_post_call_analysis, call.id))
     finally:
         db.close()
 
@@ -153,4 +181,10 @@ async def voice_stream_ws(websocket: WebSocket, call_id: int) -> None:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("backend.app.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(
+        "backend.app.main:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=True,
+        reload_dirs=[str(Path(__file__).resolve().parent)],
+    )

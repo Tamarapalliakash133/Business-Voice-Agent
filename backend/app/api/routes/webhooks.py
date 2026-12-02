@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
@@ -7,10 +8,11 @@ from backend.app.db.session import get_db
 from backend.app.services.vobiz import build_hangup_xml, build_stream_xml, verify_vobiz_signature
 from backend.app.workers.tasks import apply_call_outcome_and_retry, run_post_call_analysis
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
 
 
-@router.post("/vobiz/answer")
+@router.api_route("/vobiz/answer", methods=["GET", "POST"])
 async def vobiz_answer(
     call_id: int,
     request: Request,
@@ -24,6 +26,7 @@ async def vobiz_answer(
     ws_base = settings.PUBLIC_BASE_URL.replace("https://", "wss://").replace("http://", "ws://").rstrip("/")
     ws_url = f"{ws_base}/ws/voice/{call_id}"
     xml = build_stream_xml(ws_url)
+    logger.info("Vobiz answer webhook for call %s -> %s", call_id, ws_url)
     return Response(content=xml, media_type="application/xml")
 
 
@@ -67,6 +70,9 @@ async def vobiz_status(
     )
 
     if outcome == "completed" and call.transcript:
-        run_post_call_analysis.delay(call.id)
+        try:
+            run_post_call_analysis.delay(call.id)
+        except Exception:
+            run_post_call_analysis(call.id)
 
     return {"ok": True, "outcome": outcome}

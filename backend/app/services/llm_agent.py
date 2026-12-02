@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 from backend.app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
-SENTENCE_END_RE = re.compile(r"(?<=[.!?।])\s+")
+CLAUSE_END_RE = re.compile(r"(?<=[.!?।,;:])\s+")
+MIN_CLAUSE_CHARS = 20
 
 
 class CallAnalysis(BaseModel):
@@ -113,11 +114,25 @@ class VoiceConversationAgent:
         if cleaned:
             self.history.append(AIMessage(content=cleaned))
 
+    def _pop_ready_clauses(self, buffer: str) -> tuple[list[str], str]:
+        """Split buffer on punctuation boundaries once a clause has enough words for natural TTS."""
+        ready: list[str] = []
+        parts = CLAUSE_END_RE.split(buffer)
+        if len(parts) <= 1:
+            return ready, buffer
+        acc = ""
+        for part in parts[:-1]:
+            acc = f"{acc} {part}".strip() if acc else part.strip()
+            if len(acc) >= MIN_CLAUSE_CHARS:
+                ready.append(acc)
+                acc = ""
+        remainder = f"{acc} {parts[-1]}".strip() if acc else parts[-1]
+        return ready, remainder
+
     async def stream_reply_sentences(self, user_text: str) -> AsyncIterator[str]:
-        """Stream Gemini 2.5 Flash tokens and yield complete sentences as soon as they form."""
+        """Stream Gemini 2.5 Flash tokens and yield spoken clauses as soon as they form."""
         self.history.append(HumanMessage(content=user_text))
 
-        # Handle tool calls first if Gemini decides to invoke a tool, then stream final spoken text
         buffer = ""
         tool_calls_accum: list[dict[str, Any]] = []
 
@@ -127,13 +142,9 @@ class VoiceConversationAgent:
             text = chunk.content if isinstance(chunk.content, str) else ""
             if text:
                 buffer += text
-                parts = SENTENCE_END_RE.split(buffer)
-                if len(parts) > 1:
-                    for sentence in parts[:-1]:
-                        s = sentence.strip()
-                        if s:
-                            yield s
-                    buffer = parts[-1]
+                clauses, buffer = self._pop_ready_clauses(buffer)
+                for clause in clauses:
+                    yield clause
 
         if tool_calls_accum:
             self.history.append(AIMessage(content="", tool_calls=tool_calls_accum))
@@ -148,13 +159,9 @@ class VoiceConversationAgent:
                 text = chunk.content if isinstance(chunk.content, str) else ""
                 if text:
                     buffer += text
-                    parts = SENTENCE_END_RE.split(buffer)
-                    if len(parts) > 1:
-                        for sentence in parts[:-1]:
-                            s = sentence.strip()
-                            if s:
-                                yield s
-                        buffer = parts[-1]
+                    clauses, buffer = self._pop_ready_clauses(buffer)
+                    for clause in clauses:
+                        yield clause
 
         if buffer.strip():
             yield buffer.strip()

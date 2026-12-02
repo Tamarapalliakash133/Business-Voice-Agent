@@ -72,7 +72,12 @@ export default function App() {
     if (cRes.ok) {
       const list = await cRes.json();
       setCampaigns(list);
-      if (!selectedId && list.length > 0) setSelectedId(list[0].id);
+      if (list.length === 0) {
+        setSelectedId(null);
+        setDashboard(null);
+      } else if (!list.some((c) => c.id === selectedId)) {
+        setSelectedId(list[0].id);
+      }
     }
   }
 
@@ -101,6 +106,8 @@ export default function App() {
     localStorage.removeItem("token");
     setToken("");
     setUser(null);
+    setCampaigns([]);
+    setSelectedId(null);
     setDashboard(null);
   }
 

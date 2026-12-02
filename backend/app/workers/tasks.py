@@ -11,7 +11,7 @@ from backend.app.db.models import Call, Campaign, Lead
 from backend.app.db.session import SessionLocal
 from backend.app.services.compliance import is_dnc, is_within_calling_hours, next_allowed_window
 from backend.app.services.llm_agent import analyze_transcript
-from backend.app.services.vobiz import initiate_outbound_call
+from backend.app.services.vobiz import initiate_outbound_call_sync
 from backend.app.workers.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -152,18 +152,18 @@ def place_single_call(lead_id: int) -> int | None:
         status_url = f"{base}/api/webhooks/vobiz/status?call_id={call.id}"
 
         try:
-            resp = asyncio.run(
-                initiate_outbound_call(
-                    to_phone=lead.phone,
-                    answer_url=answer_url,
-                    status_url=status_url,
-                )
+            resp = initiate_outbound_call_sync(
+                to_phone=lead.phone,
+                answer_url=answer_url,
+                status_url=status_url,
             )
             call.vobiz_call_uuid = resp.get("call_uuid") or resp.get("request_uuid")
             db.commit()
         except Exception as exc:
             logger.exception("Failed to initiate Vobiz call for lead %s: %s", lead_id, exc)
+            call.analysis = {"summary": f"Call initiation failed: {exc}"}
             apply_call_outcome_and_retry(db, call, "failed", 0)
+            raise
         return call.id
     finally:
         db.close()
