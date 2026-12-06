@@ -8,6 +8,13 @@ function resolveUrl(url) {
   return `${API_URL}${url}`;
 }
 
+function formatDuration(seconds) {
+  if (!seconds) return "0s";
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+}
+
 function initials(name = "?") {
   return name
     .split(" ")
@@ -245,6 +252,12 @@ export default function App() {
     });
   }, [dashboard, search, filter]);
 
+  const currentLead = useMemo(() => {
+    if (!activeLead) return null;
+    const fresh = (dashboard?.leads || []).find((l) => l.id === activeLead.id);
+    return fresh || activeLead;
+  }, [activeLead, dashboard]);
+
   const total = dashboard?.metrics?.total_leads || 0;
   const interestedPct = total ? Math.round(((dashboard?.metrics?.interested || 0) / total) * 100) : 0;
 
@@ -274,7 +287,10 @@ export default function App() {
             <button
               key={c.id}
               className={`campaign-item ${c.id === selectedId ? "active" : ""}`}
-              onClick={() => setSelectedId(c.id)}
+              onClick={() => {
+                setSelectedId(c.id);
+                setActiveLead(null);
+              }}
             >
               <div>
                 <div style={{ fontWeight: 600, fontSize: 13 }}>{c.name}</div>
@@ -317,7 +333,186 @@ export default function App() {
 
       {/* Main Content */}
       <main className="main-area">
-        <div className="header-bar">
+        {currentLead ? (
+          <>
+            {/* Complete Lead Dashboard */}
+            <div className="header-bar">
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                <button className="btn ghost" onClick={() => setActiveLead(null)}>
+                  ← Back to Campaign
+                </button>
+                <div className="avatar" style={{ background: avatarBg(currentLead.name), color: "#fff", width: 42, height: 42, fontSize: 15 }}>
+                  {initials(currentLead.name)}
+                </div>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <h1 style={{ margin: 0, fontSize: 22 }}>{currentLead.name}</h1>
+                    <span className={`badge ${currentLead.status}`}>
+                      {currentLead.status.replace("_", " ")}
+                    </span>
+                  </div>
+                  <div className="mono" style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 2 }}>
+                    {currentLead.phone} • Lead #{currentLead.id}
+                    {currentLead.call_id ? ` • Call #${currentLead.call_id}` : ""}
+                  </div>
+                </div>
+              </div>
+              <div className="header-actions">
+                {currentLead.recording_url && (
+                  <a
+                    className="btn ghost"
+                    href={resolveUrl(currentLead.recording_url)}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ textDecoration: "none" }}
+                  >
+                    Download Audio
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {/* Lead KPIs */}
+            <div className="kpi-grid">
+              <div className="card kpi-card kpi-1">
+                <div className="kpi-top">
+                  <span>Call Status</span>
+                  <span className="mono" style={{ color: "#0284c7" }}>{currentLead.attempts}/3 tries</span>
+                </div>
+                <div className="kpi-value" style={{ color: "#0369a1", fontSize: 24, textTransform: "capitalize" }}>
+                  {currentLead.status.replace("_", " ")}
+                </div>
+                <div className="kpi-sub">
+                  {currentLead.next_attempt_at
+                    ? `Next retry: ${new Date(currentLead.next_attempt_at).toLocaleString()}`
+                    : "No pending retry scheduled"}
+                </div>
+              </div>
+
+              <div className="card kpi-card kpi-2">
+                <div className="kpi-top">
+                  <span>Interest Level</span>
+                  <span style={{ color: "#059669" }}>AI Scored</span>
+                </div>
+                <div className="kpi-value" style={{ color: "#047857", fontSize: 24, textTransform: "capitalize" }}>
+                  {currentLead.analysis?.interest_level || "Pending"}
+                </div>
+                <div className="kpi-sub">Evaluated by Gemini 2.5 Flash</div>
+              </div>
+
+              <div className="card kpi-card kpi-3">
+                <div className="kpi-top">
+                  <span>Call Duration</span>
+                  <span style={{ color: "#9333ea" }}>Audio</span>
+                </div>
+                <div className="kpi-value" style={{ color: "#7e22ce", fontSize: 24 }}>
+                  {formatDuration(currentLead.duration_seconds)}
+                </div>
+                <div className="kpi-sub">
+                  {currentLead.recording_url ? "Recording available" : "No recording yet"}
+                </div>
+              </div>
+
+              <div className="card kpi-card kpi-4">
+                <div className="kpi-top">
+                  <span>Buying Signals</span>
+                  <span style={{ color: "#d97706" }}>Intent</span>
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+                  {currentLead.analysis?.wants_demo && <span className="badge medium">Wants Demo</span>}
+                  {currentLead.analysis?.ready_to_buy && <span className="badge high">Ready to Buy</span>}
+                  {!currentLead.analysis?.wants_demo && !currentLead.analysis?.ready_to_buy && (
+                    <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-muted)" }}>None detected</span>
+                  )}
+                </div>
+                <div className="kpi-sub" style={{ marginTop: 8 }}>Demo & purchase intent flags</div>
+              </div>
+            </div>
+
+            {/* Lead Details Grid: Left (Recording + Analysis + Metadata), Right (Transcript) */}
+            <div className="lead-dash-grid">
+              <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+                {/* Recording Card */}
+                <div className="card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                    <h3 style={{ margin: 0, fontSize: 15 }}>Call Recording</h3>
+                    <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                      {formatDuration(currentLead.duration_seconds)}
+                    </span>
+                  </div>
+                  {currentLead.recording_url ? (
+                    <audio controls src={resolveUrl(currentLead.recording_url)} style={{ width: "100%" }} />
+                  ) : (
+                    <div style={{ padding: 16, borderRadius: 10, background: "#f8fafc", color: "var(--text-muted)", fontSize: 13 }}>
+                      No recording available for this lead yet. Recordings appear automatically after the call completes.
+                    </div>
+                  )}
+                </div>
+
+                {/* AI Post-Call Analysis Card */}
+                <div className="card">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                    <h3 style={{ margin: 0, fontSize: 15 }}>Gemini 2.5 Flash Post-Call Analysis</h3>
+                    {currentLead.analysis?.interest_level && (
+                      <span className={`badge ${currentLead.analysis.interest_level}`}>
+                        {currentLead.analysis.interest_level} interest
+                      </span>
+                    )}
+                  </div>
+                  <p style={{ margin: "0 0 14px", fontSize: 14, color: "var(--text)", lineHeight: 1.6 }}>
+                    {currentLead.analysis?.summary || "No AI summary generated yet. Once the call completes, Gemini 2.5 Flash will summarize the conversation, objections, and next steps."}
+                  </p>
+                  <div className="meta-grid">
+                    <div className="meta-item">
+                      <div className="meta-label">Wants Demo</div>
+                      <div className="meta-value">{currentLead.analysis?.wants_demo ? "Yes" : "No"}</div>
+                    </div>
+                    <div className="meta-item">
+                      <div className="meta-label">Ready to Buy</div>
+                      <div className="meta-value">{currentLead.analysis?.ready_to_buy ? "Yes" : "No"}</div>
+                    </div>
+                    <div className="meta-item">
+                      <div className="meta-label">Attempts Used</div>
+                      <div className="meta-value mono">{currentLead.attempts} / 3</div>
+                    </div>
+                    <div className="meta-item">
+                      <div className="meta-label">Campaign</div>
+                      <div className="meta-value">{dashboard?.campaign?.name || "—"}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Full Conversation Transcript */}
+              <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <h3 style={{ margin: 0, fontSize: 15 }}>Conversation Transcript</h3>
+                  <span className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    {(currentLead.transcript || []).length} messages
+                  </span>
+                </div>
+                {(!currentLead.transcript || currentLead.transcript.length === 0) ? (
+                  <div style={{ padding: 20, borderRadius: 10, background: "#f8fafc", color: "var(--text-muted)", fontSize: 13 }}>
+                    No transcript recorded yet.
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 520, overflowY: "auto", paddingRight: 4 }}>
+                    {currentLead.transcript.map((t, idx) => (
+                      <div key={idx} className={`bubble ${t.role}`}>
+                        <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, opacity: 0.75 }}>
+                          {t.role === "assistant" ? "VoxPulse AI" : currentLead.name}
+                        </div>
+                        {t.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="header-bar">
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <h1 style={{ margin: 0, fontSize: 22 }}>
@@ -476,8 +671,8 @@ export default function App() {
                       <th>Attempts</th>
                       <th>Interest</th>
                       <th>Signals</th>
-                      <th>AI Summary</th>
-                      <th>Recording</th>
+                      <th>Duration</th>
+                      <th>Dashboard</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -489,7 +684,7 @@ export default function App() {
                       </tr>
                     ) : (
                       filteredLeads.map((l) => (
-                        <tr key={l.id}>
+                        <tr key={l.id} className="clickable-row" onClick={() => setActiveLead(l)}>
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                               <div className="avatar" style={{ background: avatarBg(l.name), color: "#fff" }}>
@@ -519,18 +714,19 @@ export default function App() {
                               )}
                             </div>
                           </td>
-                          <td style={{ maxWidth: 260, color: "var(--text-muted)" }}>
-                            {l.analysis?.summary || "Pending call"}
+                          <td className="mono" style={{ color: "var(--text-muted)" }}>
+                            {l.duration_seconds ? formatDuration(l.duration_seconds) : "—"}
                           </td>
                           <td>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                              {l.recording_url && (
-                                <audio controls src={resolveUrl(l.recording_url)} style={{ height: 28, width: 150 }} />
-                              )}
-                              <button className="btn ghost" onClick={() => setActiveLead(l)}>
-                                Inspect
-                              </button>
-                            </div>
+                            <button
+                              className="btn ghost"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveLead(l);
+                              }}
+                            >
+                              Open →
+                            </button>
                           </td>
                         </tr>
                       ))
@@ -682,63 +878,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Transcript & AI Analysis Slide-Over Drawer */}
-      {activeLead && (
-        <div className="drawer-backdrop" onClick={() => setActiveLead(null)}>
-          <div className="drawer" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h3 style={{ margin: 0 }}>{activeLead.name}</h3>
-                <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>{activeLead.phone}</div>
-              </div>
-              <button className="btn ghost" onClick={() => setActiveLead(null)}>Close</button>
-            </div>
-
-            <div className="card" style={{ padding: 14 }}>
-              <div style={{ fontSize: 11, textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 8 }}>
-                Gemini 2.5 Flash Post-Call Analysis
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-                <span className={`badge ${activeLead.analysis?.interest_level || ""}`}>
-                  Interest: {activeLead.analysis?.interest_level || "pending"}
-                </span>
-                {activeLead.analysis?.wants_demo && <span className="badge medium">Wants Demo</span>}
-                {activeLead.analysis?.ready_to_buy && <span className="badge high">Ready to Buy</span>}
-              </div>
-              <div style={{ fontSize: 13, color: "var(--text-muted)", lineHeight: 1.5 }}>
-                {activeLead.analysis?.summary || "No analysis available yet."}
-              </div>
-            </div>
-
-            {activeLead.recording_url && (
-              <div className="card" style={{ padding: 14 }}>
-                <div style={{ fontSize: 11, textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 8 }}>
-                  Call Recording ({activeLead.duration_seconds}s)
-                </div>
-                <audio controls src={resolveUrl(activeLead.recording_url)} style={{ width: "100%" }} />
-              </div>
-            )}
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ fontSize: 11, textTransform: "uppercase", color: "var(--text-muted)" }}>
-                Conversation Transcript
-              </div>
-              {(!activeLead.transcript || activeLead.transcript.length === 0) ? (
-                <div style={{ color: "var(--text-muted)", fontSize: 13 }}>No transcript recorded yet.</div>
-              ) : (
-                activeLead.transcript.map((t, idx) => (
-                  <div key={idx} className={`bubble ${t.role}`}>
-                    <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 4, opacity: 0.75 }}>
-                      {t.role === "assistant" ? "VoxPulse AI" : activeLead.name}
-                    </div>
-                    {t.text}
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      </div>
   );
 }
