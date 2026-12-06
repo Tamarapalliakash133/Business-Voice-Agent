@@ -39,6 +39,8 @@ export default function App() {
   const [showNewModal, setShowNewModal] = useState(false);
   const [showTestCallModal, setShowTestCallModal] = useState(false);
   const [showCsvModal, setShowCsvModal] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authError, setAuthError] = useState("");
   const [activeLead, setActiveLead] = useState(null);
 
   const [newName, setNewName] = useState("");
@@ -113,6 +115,7 @@ export default function App() {
 
   async function handleAuth(e) {
     e.preventDefault();
+    setAuthError("");
     const endpoint = authMode === "login" ? "/api/auth/login" : "/api/auth/register";
     const body = authMode === "login" ? { email, password } : { email, password, company_name: companyName };
     const res = await fetch(`${API}${endpoint}`, {
@@ -122,12 +125,23 @@ export default function App() {
     });
     const data = await res.json();
     if (!res.ok) {
-      setToast(data.detail || "Authentication failed");
+      setAuthError(data.detail || "Authentication failed");
       return;
     }
     localStorage.setItem("token", data.access_token);
     setToken(data.access_token);
+    setShowAuthModal(false);
+    setAuthError("");
     setToast("");
+  }
+
+  function requireAuth(action) {
+    if (!token) {
+      setAuthError("");
+      setShowAuthModal(true);
+      return;
+    }
+    action();
   }
 
   async function handleCreateCampaign(e) {
@@ -225,63 +239,6 @@ export default function App() {
     });
   }, [dashboard, search, filter]);
 
-  if (!token) {
-    return (
-      <div className="auth-shell">
-        <div className="auth-card">
-          <div className="brand-pill">
-            <span className="pulse-dot" /> VoxPulse AI
-          </div>
-          <h2 style={{ margin: "0 0 6px" }}>
-            {authMode === "login" ? "Welcome back" : "Create your workspace"}
-          </h2>
-          <p style={{ margin: "0 0 22px", color: "var(--text-muted)", fontSize: 14 }}>
-            AI outbound voice calling powered by Sarvam AI & Gemini 2.5 Flash
-          </p>
-          <form onSubmit={handleAuth}>
-            <label>Work Email</label>
-            <input
-              type="email"
-              placeholder="you@company.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-            <label>Password</label>
-            <input
-              type="password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-            {authMode === "register" && (
-              <>
-                <label>Company Name</label>
-                <input
-                  placeholder="Acme Inc."
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                />
-              </>
-            )}
-            <button className="btn" type="submit" style={{ width: "100%", justifyContent: "center", padding: 11 }}>
-              {authMode === "login" ? "Sign In to Command Center" : "Create Workspace"}
-            </button>
-          </form>
-          {toast && <p style={{ color: "#fb7185", fontSize: 13, marginTop: 12 }}>{toast}</p>}
-          <button
-            className="btn ghost"
-            style={{ width: "100%", justifyContent: "center", marginTop: 12 }}
-            onClick={() => setAuthMode(authMode === "login" ? "register" : "login")}
-          >
-            {authMode === "login" ? "New here? Create an account" : "Already have an account? Sign In"}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   const total = dashboard?.metrics?.total_leads || 0;
   const interestedPct = total ? Math.round(((dashboard?.metrics?.interested || 0) / total) * 100) : 0;
 
@@ -301,7 +258,7 @@ export default function App() {
           <button
             className="btn"
             style={{ width: "100%", justifyContent: "center", marginBottom: 12 }}
-            onClick={() => setShowNewModal(true)}
+            onClick={() => requireAuth(() => setShowNewModal(true))}
           >
             + New Campaign
           </button>
@@ -323,11 +280,32 @@ export default function App() {
         </div>
 
         <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
-          <div style={{ fontSize: 13, fontWeight: 600 }}>{user?.company_name || "Workspace"}</div>
-          <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 10 }}>{user?.email}</div>
-          <button className="btn ghost" style={{ width: "100%", justifyContent: "center" }} onClick={logout}>
-            Sign Out
-          </button>
+          {token ? (
+            <>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{user?.company_name || "Workspace"}</div>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 10 }}>{user?.email}</div>
+              <button className="btn ghost" style={{ width: "100%", justifyContent: "center" }} onClick={logout}>
+                Sign Out
+              </button>
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Guest Preview</div>
+              <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 10 }}>
+                Sign in to create & run campaigns
+              </div>
+              <button
+                className="btn"
+                style={{ width: "100%", justifyContent: "center" }}
+                onClick={() => {
+                  setAuthError("");
+                  setShowAuthModal(true);
+                }}
+              >
+                Sign In / Register
+              </button>
+            </>
+          )}
         </div>
       </aside>
 
@@ -352,18 +330,41 @@ export default function App() {
           </div>
 
           <div className="header-actions">
-            <button className="btn ghost" onClick={() => setShowTestCallModal(true)} disabled={!selectedId}>
+            {!token && (
+              <button
+                className="btn"
+                onClick={() => {
+                  setAuthError("");
+                  setShowAuthModal(true);
+                }}
+              >
+                Sign In / Register
+              </button>
+            )}
+            <button
+              className="btn ghost"
+              onClick={() => requireAuth(() => setShowTestCallModal(true))}
+              disabled={Boolean(token && !selectedId)}
+            >
               Test Call
             </button>
-            <button className="btn ghost" onClick={() => setShowCsvModal(true)} disabled={!selectedId}>
+            <button
+              className="btn ghost"
+              onClick={() => requireAuth(() => setShowCsvModal(true))}
+              disabled={Boolean(token && !selectedId)}
+            >
               Upload CSV
             </button>
             {dashboard?.campaign?.status === "running" ? (
-              <button className="btn amber" onClick={() => toggleCampaign("pause")}>
+              <button className="btn amber" onClick={() => requireAuth(() => toggleCampaign("pause"))}>
                 Pause Campaign
               </button>
             ) : (
-              <button className="btn emerald" onClick={() => toggleCampaign("start")} disabled={!selectedId}>
+              <button
+                className="btn emerald"
+                onClick={() => requireAuth(() => toggleCampaign("start"))}
+                disabled={Boolean(token && !selectedId)}
+              >
                 Start Campaign
               </button>
             )}
@@ -386,7 +387,7 @@ export default function App() {
               Create a campaign with your sales script and product brief, upload a CSV of leads, and let
               Gemini 2.5 Flash + Sarvam AI qualify every prospect automatically.
             </p>
-            <button className="btn" onClick={() => setShowNewModal(true)}>
+            <button className="btn" onClick={() => requireAuth(() => setShowNewModal(true))}>
               + Create Campaign
             </button>
           </div>
@@ -535,6 +536,76 @@ export default function App() {
           </>
         )}
       </main>
+
+      {/* Auth Modal (shown when guest tries to use an action or clicks Sign In) */}
+      {showAuthModal && !token && (
+        <div className="backdrop" onClick={() => setShowAuthModal(false)}>
+          <div className="auth-card" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div className="brand-pill" style={{ marginBottom: 0 }}>
+                <span className="pulse-dot" /> VoxPulse AI
+              </div>
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ padding: "4px 10px" }}
+                onClick={() => setShowAuthModal(false)}
+              >
+                Close
+              </button>
+            </div>
+            <h2 style={{ margin: "14px 0 6px" }}>
+              {authMode === "login" ? "Sign in to continue" : "Create your workspace"}
+            </h2>
+            <p style={{ margin: "0 0 22px", color: "var(--text-muted)", fontSize: 14 }}>
+              AI outbound voice calling powered by Sarvam AI & Gemini 2.5 Flash
+            </p>
+            <form onSubmit={handleAuth}>
+              <label>Work Email</label>
+              <input
+                type="email"
+                placeholder="you@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <label>Password</label>
+              <input
+                type="password"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              {authMode === "register" && (
+                <>
+                  <label>Company Name</label>
+                  <input
+                    placeholder="Acme Inc."
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                  />
+                </>
+              )}
+              <button className="btn" type="submit" style={{ width: "100%", justifyContent: "center", padding: 11 }}>
+                {authMode === "login" ? "Sign In to Command Center" : "Create Workspace"}
+              </button>
+            </form>
+            {authError && <p style={{ color: "#fb7185", fontSize: 13, marginTop: 12 }}>{authError}</p>}
+            <button
+              type="button"
+              className="btn ghost"
+              style={{ width: "100%", justifyContent: "center", marginTop: 12 }}
+              onClick={() => {
+                setAuthError("");
+                setAuthMode(authMode === "login" ? "register" : "login");
+              }}
+            >
+              {authMode === "login" ? "New here? Create an account" : "Already have an account? Sign In"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* New Campaign Modal */}
       {showNewModal && (
