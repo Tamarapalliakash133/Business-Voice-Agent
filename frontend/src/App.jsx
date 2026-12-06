@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 
-const API = "";
+const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+
+function resolveUrl(url) {
+  if (!url) return "";
+  if (url.startsWith("http://") || url.startsWith("https://")) return url;
+  return `${API_URL}${url}`;
+}
 
 function initials(name = "?") {
   return name
@@ -64,13 +70,13 @@ export default function App() {
 
   async function loadUserAndCampaigns() {
     if (!token) return;
-    const meRes = await fetch(`${API}/api/auth/me`, { headers });
+    const meRes = await fetch(`${API_URL}/api/auth/me`, { headers });
     if (!meRes.ok) {
       logout();
       return;
     }
     setUser(await meRes.json());
-    const cRes = await fetch(`${API}/api/campaigns`, { headers });
+    const cRes = await fetch(`${API_URL}/api/campaigns`, { headers });
     if (cRes.ok) {
       const list = await cRes.json();
       setCampaigns(list);
@@ -85,7 +91,7 @@ export default function App() {
 
   async function loadDashboard(id) {
     if (!id || !token) return;
-    const res = await fetch(`${API}/api/campaigns/${id}/dashboard`, { headers });
+    const res = await fetch(`${API_URL}/api/campaigns/${id}/dashboard`, { headers });
     if (res.ok) setDashboard(await res.json());
   }
 
@@ -118,7 +124,7 @@ export default function App() {
     setAuthError("");
     const endpoint = authMode === "login" ? "/api/auth/login" : "/api/auth/register";
     const body = authMode === "login" ? { email, password } : { email, password, company_name: companyName };
-    const res = await fetch(`${API}${endpoint}`, {
+    const res = await fetch(`${API_URL}${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -146,7 +152,7 @@ export default function App() {
 
   async function handleCreateCampaign(e) {
     e.preventDefault();
-    const res = await fetch(`${API}/api/campaigns`, {
+    const res = await fetch(`${API_URL}/api/campaigns`, {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -172,7 +178,7 @@ export default function App() {
     if (!csvFile || !selectedId) return;
     const form = new FormData();
     form.append("file", csvFile);
-    const res = await fetch(`${API}/api/campaigns/${selectedId}/upload-csv`, {
+    const res = await fetch(`${API_URL}/api/campaigns/${selectedId}/upload-csv`, {
       method: "POST",
       headers,
       body: form,
@@ -190,7 +196,7 @@ export default function App() {
   async function handleTestCall(e) {
     e.preventDefault();
     if (!selectedId) return;
-    const res = await fetch(`${API}/api/campaigns/${selectedId}/test-call`, {
+    const res = await fetch(`${API_URL}/api/campaigns/${selectedId}/test-call`, {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({ name: testName, phone: testPhone, details: {} }),
@@ -209,7 +215,7 @@ export default function App() {
 
   async function toggleCampaign(action) {
     if (!selectedId) return;
-    const res = await fetch(`${API}/api/campaigns/${selectedId}/${action}`, {
+    const res = await fetch(`${API_URL}/api/campaigns/${selectedId}/${action}`, {
       method: "POST",
       headers,
     });
@@ -519,7 +525,7 @@ export default function App() {
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                               {l.recording_url && (
-                                <audio controls src={l.recording_url} style={{ height: 28, width: 150 }} />
+                                <audio controls src={resolveUrl(l.recording_url)} style={{ height: 28, width: 150 }} />
                               )}
                               <button className="btn ghost" onClick={() => setActiveLead(l)}>
                                 Inspect
@@ -709,7 +715,7 @@ export default function App() {
                 <div style={{ fontSize: 11, textTransform: "uppercase", color: "var(--text-muted)", marginBottom: 8 }}>
                   Call Recording ({activeLead.duration_seconds}s)
                 </div>
-                <audio controls src={activeLead.recording_url} style={{ width: "100%" }} />
+                <audio controls src={resolveUrl(activeLead.recording_url)} style={{ width: "100%" }} />
               </div>
             )}
 
