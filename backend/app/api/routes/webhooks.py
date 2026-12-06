@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.config import get_settings
 from backend.app.db.models import Call
 from backend.app.db.session import get_db
+from backend.app.services.storage import mirror_remote_recording
 from backend.app.services.vobiz import build_hangup_xml, build_stream_xml, verify_vobiz_signature
 from backend.app.workers.tasks import apply_call_outcome_and_retry, run_post_call_analysis
 
@@ -61,12 +62,16 @@ async def vobiz_status(
     if not call:
         return Response(content=build_hangup_xml(), media_type="application/xml")
 
+    stored_recording_url = (
+        mirror_remote_recording(call.id, str(recording_url)) if recording_url else None
+    )
+
     apply_call_outcome_and_retry(
         db=db,
         call=call,
         outcome=outcome,
         duration_seconds=duration,
-        recording_url=str(recording_url) if recording_url else None,
+        recording_url=stored_recording_url,
     )
 
     if outcome == "completed" and call.transcript:

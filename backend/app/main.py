@@ -23,6 +23,7 @@ from backend.app.db.session import SessionLocal, init_db
 from backend.app.services.compliance import add_dnc
 from backend.app.services.llm_agent import VoiceConversationAgent
 from backend.app.services.sarvam_voice import SarvamVoicePipeline
+from backend.app.services.storage import mulaw_chunks_to_wav, upload_recording_bytes
 from backend.app.workers.tasks import apply_call_outcome_and_retry, run_post_call_analysis
 
 logger = logging.getLogger(__name__)
@@ -92,9 +93,11 @@ async def voice_stream_ws(websocket: WebSocket, call_id: int) -> None:
         user = db.query(User).filter(User.id == campaign.user_id).one()
 
         audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        recorded_chunks: list[bytes] = []
         stream_id_holder = {"id": ""}
 
         async def send_audio(audio_bytes: bytes) -> None:
+            recorded_chunks.append(audio_bytes)
             payload = {
                 "event": "playAudio",
                 "streamId": stream_id_holder["id"],
@@ -161,7 +164,9 @@ async def voice_stream_ws(websocket: WebSocket, call_id: int) -> None:
                         await pipeline.speak_greeting()
                     b64_audio = msg.get("media", {}).get("payload", "")
                     if b64_audio:
-                        await audio_queue.put(base64.b64decode(b64_audio))
+                        raw_bytes = base64.b64decode(b64_audio)
+                        recorded_chunks.append(raw_bytes)
+                        await audio_queue.put(raw_bytes)
                 elif event == "stop":
                     logger.info("Vobiz stream stopped for call %s", call_id)
                     break
@@ -173,6 +178,11 @@ async def voice_stream_ws(websocket: WebSocket, call_id: int) -> None:
             await audio_queue.put(None)
             stt_task.cancel()
             call.transcript = pipeline.transcript
+            if recorded_chunks and not call.recording_url:
+                wav_bytes = mulaw_chunks_to_wav(recorded_chunks)
+                uploaded_url = await asyncio.to_thread(upload_recording_bytes, call.id, wav_bytes)
+                if uploaded_url:
+                    call.recording_url = uploaded_url
             db.commit()
             if pipeline.transcript:
                 try:

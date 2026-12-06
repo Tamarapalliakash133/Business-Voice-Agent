@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     # Local Recording Storage (free tier / local disk)
     RECORDINGS_DIR: str = "./recordings"
 
+    # Supabase Storage (Call Recordings)
+    SUPABASE_URL: str = ""
+    SUPABASE_KEY: str = ""
+    SUPABASE_RECORDINGS_BUCKET: str = "recordings"
+    SUPABASE_PUBLIC_BUCKET: bool = True
+
 
 @lru_cache
 def get_settings() -> Settings:
