@@ -737,6 +737,8 @@ export default function App() {
             </div>
           </>
         )}
+          </>
+        )}
       </main>
 
       {/* Auth Modal (shown when guest tries to use an action or clicks Sign In) */}
