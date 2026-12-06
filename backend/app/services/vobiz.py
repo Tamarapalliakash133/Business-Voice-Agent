@@ -48,7 +48,7 @@ async def check_public_webhook_reachable() -> None:
             resp = await client.get(f"{base}/health")
             if resp.status_code != 200 or "ok" not in resp.text:
                 raise RuntimeError(
-                    f"PUBLIC_BASE_URL ({base}) returned HTTP {resp.status_code} instead of FastAPI /health. Check that ngrok is running and matches .env."
+                    f"PUBLIC_BASE_URL ({base}) returned HTTP {resp.status_code} instead of FastAPI /health. Check that PUBLIC_BASE_URL points to your live backend URL."
                 )
     except httpx.HTTPError as exc:
         raise RuntimeError(f"PUBLIC_BASE_URL ({base}) is unreachable: {exc}") from exc

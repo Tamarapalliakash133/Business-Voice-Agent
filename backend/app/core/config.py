@@ -35,6 +35,11 @@ class Settings(BaseSettings):
 
     # Public URL for Vobiz webhooks & WebSocket stream
     PUBLIC_BASE_URL: str = "http://localhost:8000"
+    RENDER_EXTERNAL_URL: str = ""
+
+    def model_post_init(self, __context: object) -> None:
+        if self.PUBLIC_BASE_URL == "http://localhost:8000" and self.RENDER_EXTERNAL_URL:
+            self.PUBLIC_BASE_URL = self.RENDER_EXTERNAL_URL.rstrip("/")
 
     # Concurrency & Calling Rules
     DEFAULT_MAX_CONCURRENCY: int = 5
