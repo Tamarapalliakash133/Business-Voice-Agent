@@ -38,7 +38,10 @@ class Settings(BaseSettings):
     RENDER_EXTERNAL_URL: str = ""
 
     def model_post_init(self, __context: object) -> None:
-        if self.PUBLIC_BASE_URL == "http://localhost:8000" and self.RENDER_EXTERNAL_URL:
+        if self.RENDER_EXTERNAL_URL and (
+            self.PUBLIC_BASE_URL == "http://localhost:8000"
+            or "ngrok" in self.PUBLIC_BASE_URL
+        ):
             self.PUBLIC_BASE_URL = self.RENDER_EXTERNAL_URL.rstrip("/")
 
     # Concurrency & Calling Rules

@@ -41,7 +41,7 @@ async def check_public_webhook_reachable() -> None:
     base = settings.PUBLIC_BASE_URL.rstrip("/")
     if "localhost" in base or "127.0.0.1" in base:
         raise RuntimeError(
-            f"PUBLIC_BASE_URL ({base}) is local; Vobiz cannot reach localhost. Run `ngrok http 8000` and set PUBLIC_BASE_URL in .env."
+            f"PUBLIC_BASE_URL ({base}) is local; Vobiz cannot reach localhost. Set PUBLIC_BASE_URL to your live public backend URL."
         )
     try:
         async with httpx.AsyncClient(timeout=6.0) as client:
