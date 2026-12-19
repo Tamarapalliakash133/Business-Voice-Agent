@@ -24,17 +24,17 @@ function initials(name = "?") {
     .join("") || "?";
 }
 
-const AVATAR_GRADIENTS = [
-  "linear-gradient(135deg, #6366f1, #38bdf8)",
-  "linear-gradient(135deg, #10b981, #14b8a6)",
-  "linear-gradient(135deg, #ec4899, #8b5cf6)",
-  "linear-gradient(135deg, #f59e0b, #ef4444)",
+const AVATAR_TONES = [
+  { bg: "#eff6ff", fg: "#1d4ed8" },
+  { bg: "#ecfdf5", fg: "#047857" },
+  { bg: "#f1f5f9", fg: "#334155" },
+  { bg: "#fffbeb", fg: "#b45309" },
 ];
 
-function avatarBg(name = "") {
+function avatarTone(name = "") {
   let sum = 0;
   for (let i = 0; i < name.length; i++) sum += name.charCodeAt(i);
-  return AVATAR_GRADIENTS[sum % AVATAR_GRADIENTS.length];
+  return AVATAR_TONES[sum % AVATAR_TONES.length];
 }
 
 export default function App() {
@@ -72,6 +72,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
 
@@ -262,9 +263,28 @@ export default function App() {
   const interestedPct = total ? Math.round(((dashboard?.metrics?.interested || 0) / total) * 100) : 0;
 
   return (
-    <div className="app-shell">
-      {/* Sidebar */}
-      <aside className="sidebar">
+    <>
+      <div className="mobile-bar">
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div className="logo-box" style={{ width: 30, height: 30, fontSize: 13 }}>V</div>
+          <span style={{ fontWeight: 700, fontSize: 15 }}>VoxPulse AI</span>
+        </div>
+        <button className="btn ghost btn-sm" onClick={() => setMobileNavOpen((v) => !v)}>
+          {mobileNavOpen ? "Close" : "Menu"}
+        </button>
+      </div>
+
+      {mobileNavOpen && (
+        <div
+          className="backdrop"
+          style={{ zIndex: 65 }}
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
+      <div className="app-shell">
+        {/* Sidebar */}
+        <aside className={`sidebar ${mobileNavOpen ? "open" : ""}`}>
         <div>
           <div className="sidebar-brand">
             <div className="logo-box">V</div>
@@ -276,29 +296,37 @@ export default function App() {
 
           <button
             className="btn"
-            style={{ width: "100%", justifyContent: "center", marginBottom: 12 }}
-            onClick={() => requireAuth(() => setShowNewModal(true))}
+            style={{ width: "100%", marginBottom: 12 }}
+            onClick={() => {
+              setMobileNavOpen(false);
+              requireAuth(() => setShowNewModal(true));
+            }}
           >
             + New Campaign
           </button>
 
           <div className="sidebar-section-title">Campaigns ({campaigns.length})</div>
-          {campaigns.map((c) => (
-            <button
-              key={c.id}
-              className={`campaign-item ${c.id === selectedId ? "active" : ""}`}
-              onClick={() => {
-                setSelectedId(c.id);
-                setActiveLead(null);
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>{c.name}</div>
-                <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{c.lead_count} leads</div>
-              </div>
-              <span className={`badge ${c.status}`}>{c.status}</span>
-            </button>
-          ))}
+          <div className="campaign-list">
+            {campaigns.map((c) => (
+              <button
+                key={c.id}
+                className={`campaign-item ${c.id === selectedId ? "active" : ""}`}
+                onClick={() => {
+                  setSelectedId(c.id);
+                  setActiveLead(null);
+                  setMobileNavOpen(false);
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div className="campaign-name" style={{ fontWeight: 600, fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {c.name}
+                  </div>
+                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{c.lead_count} leads</div>
+                </div>
+                <span className={`badge ${c.status}`}>{c.status}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
@@ -341,12 +369,21 @@ export default function App() {
                 <button className="btn ghost" onClick={() => setActiveLead(null)}>
                   ← Back to Campaign
                 </button>
-                <div className="avatar" style={{ background: avatarBg(currentLead.name), color: "#fff", width: 42, height: 42, fontSize: 15 }}>
+                <div
+                  className="avatar"
+                  style={{
+                    background: avatarTone(currentLead.name).bg,
+                    color: avatarTone(currentLead.name).fg,
+                    width: 40,
+                    height: 40,
+                    fontSize: 14,
+                  }}
+                >
                   {initials(currentLead.name)}
                 </div>
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <h1 style={{ margin: 0, fontSize: 22 }}>{currentLead.name}</h1>
+                    <h1 className="page-title">{currentLead.name}</h1>
                     <span className={`badge ${currentLead.status}`}>
                       {currentLead.status.replace("_", " ")}
                     </span>
@@ -374,12 +411,12 @@ export default function App() {
 
             {/* Lead KPIs */}
             <div className="kpi-grid">
-              <div className="card kpi-card kpi-1">
+              <div className="card kpi-card">
                 <div className="kpi-top">
                   <span>Call Status</span>
-                  <span className="mono" style={{ color: "#0284c7" }}>{currentLead.attempts}/3 tries</span>
+                  <span className="kpi-tag info mono">{currentLead.attempts}/3 tries</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#0369a1", fontSize: 24, textTransform: "capitalize" }}>
+                <div className="kpi-value" style={{ fontSize: 22, textTransform: "capitalize" }}>
                   {currentLead.status.replace("_", " ")}
                 </div>
                 <div className="kpi-sub">
@@ -389,23 +426,23 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="card kpi-card kpi-2">
+              <div className="card kpi-card">
                 <div className="kpi-top">
                   <span>Interest Level</span>
-                  <span style={{ color: "#059669" }}>AI Scored</span>
+                  <span className="kpi-tag success">AI Scored</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#047857", fontSize: 24, textTransform: "capitalize" }}>
+                <div className="kpi-value" style={{ fontSize: 22, textTransform: "capitalize" }}>
                   {currentLead.analysis?.interest_level || "Pending"}
                 </div>
                 <div className="kpi-sub">Evaluated by Gemini 2.5 Flash</div>
               </div>
 
-              <div className="card kpi-card kpi-3">
+              <div className="card kpi-card">
                 <div className="kpi-top">
                   <span>Call Duration</span>
-                  <span style={{ color: "#9333ea" }}>Audio</span>
+                  <span className="kpi-tag">Audio</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#7e22ce", fontSize: 24 }}>
+                <div className="kpi-value" style={{ fontSize: 22 }}>
                   {formatDuration(currentLead.duration_seconds)}
                 </div>
                 <div className="kpi-sub">
@@ -413,19 +450,19 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="card kpi-card kpi-4">
+              <div className="card kpi-card">
                 <div className="kpi-top">
                   <span>Buying Signals</span>
-                  <span style={{ color: "#d97706" }}>Intent</span>
+                  <span className="kpi-tag warn">Intent</span>
                 </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
                   {currentLead.analysis?.wants_demo && <span className="badge medium">Wants Demo</span>}
                   {currentLead.analysis?.ready_to_buy && <span className="badge high">Ready to Buy</span>}
                   {!currentLead.analysis?.wants_demo && !currentLead.analysis?.ready_to_buy && (
-                    <span style={{ fontSize: 14, fontWeight: 600, color: "var(--text-muted)" }}>None detected</span>
+                    <span style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text-muted)" }}>None detected</span>
                   )}
                 </div>
-                <div className="kpi-sub" style={{ marginTop: 8 }}>Demo & purchase intent flags</div>
+                <div className="kpi-sub">Demo & purchase intent flags</div>
               </div>
             </div>
 
@@ -443,7 +480,7 @@ export default function App() {
                   {currentLead.recording_url ? (
                     <audio controls src={resolveUrl(currentLead.recording_url)} style={{ width: "100%" }} />
                   ) : (
-                    <div style={{ padding: 16, borderRadius: 10, background: "#f8fafc", color: "var(--text-muted)", fontSize: 13 }}>
+                    <div className="empty-box">
                       No recording available for this lead yet. Recordings appear automatically after the call completes.
                     </div>
                   )}
@@ -492,7 +529,7 @@ export default function App() {
                   </span>
                 </div>
                 {(!currentLead.transcript || currentLead.transcript.length === 0) ? (
-                  <div style={{ padding: 20, borderRadius: 10, background: "#f8fafc", color: "var(--text-muted)", fontSize: 13 }}>
+                  <div className="empty-box">
                     No transcript recorded yet.
                   </div>
                 ) : (
@@ -515,7 +552,7 @@ export default function App() {
             <div className="header-bar">
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <h1 style={{ margin: 0, fontSize: 22 }}>
+              <h1 className="page-title">
                 {dashboard?.campaign?.name || "Select or Create a Campaign"}
               </h1>
               {dashboard?.campaign && (
@@ -596,36 +633,36 @@ export default function App() {
           <>
             {/* KPIs */}
             <div className="kpi-grid">
-              <div className="card kpi-card kpi-1">
+              <div className="card kpi-card">
                 <div className="kpi-top">
                   <span>Total Leads</span>
-                  <span className="mono" style={{ color: "#0284c7" }}>{dashboard.metrics.completed} done</span>
+                  <span className="kpi-tag info mono">{dashboard.metrics.completed} done</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#0369a1" }}>{dashboard.metrics.total_leads}</div>
+                <div className="kpi-value">{dashboard.metrics.total_leads}</div>
                 <div className="kpi-sub">Queued & processed contacts</div>
               </div>
-              <div className="card kpi-card kpi-2">
+              <div className="card kpi-card">
                 <div className="kpi-top">
                   <span>Interested</span>
-                  <span style={{ color: "#059669" }}>{interestedPct}%</span>
+                  <span className="kpi-tag success">{interestedPct}%</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#047857" }}>{dashboard.metrics.interested}</div>
+                <div className="kpi-value">{dashboard.metrics.interested}</div>
                 <div className="kpi-sub">High or medium buying intent</div>
               </div>
-              <div className="card kpi-card kpi-3">
+              <div className="card kpi-card">
                 <div className="kpi-top">
                   <span>Wants Demo</span>
-                  <span style={{ color: "#9333ea" }}>Hot</span>
+                  <span className="kpi-tag">Hot</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#7e22ce" }}>{dashboard.metrics.wants_demo}</div>
+                <div className="kpi-value">{dashboard.metrics.wants_demo}</div>
                 <div className="kpi-sub">Requested live product walkthrough</div>
               </div>
-              <div className="card kpi-card kpi-4">
+              <div className="card kpi-card">
                 <div className="kpi-top">
                   <span>Ready to Buy</span>
-                  <span style={{ color: "#d97706" }}>Priority</span>
+                  <span className="kpi-tag warn">Priority</span>
                 </div>
-                <div className="kpi-value" style={{ color: "#b45309" }}>{dashboard.metrics.ready_to_buy}</div>
+                <div className="kpi-value">{dashboard.metrics.ready_to_buy}</div>
                 <div className="kpi-sub">Ready for immediate closing</div>
               </div>
             </div>
@@ -687,7 +724,13 @@ export default function App() {
                         <tr key={l.id} className="clickable-row" onClick={() => setActiveLead(l)}>
                           <td>
                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                              <div className="avatar" style={{ background: avatarBg(l.name), color: "#fff" }}>
+                              <div
+                                className="avatar"
+                                style={{
+                                  background: avatarTone(l.name).bg,
+                                  color: avatarTone(l.name).fg,
+                                }}
+                              >
                                 {initials(l.name)}
                               </div>
                               <span style={{ fontWeight: 600 }}>{l.name}</span>
@@ -719,13 +762,13 @@ export default function App() {
                           </td>
                           <td>
                             <button
-                              className="btn ghost"
+                              className="btn ghost btn-sm"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setActiveLead(l);
                               }}
                             >
-                              Open →
+                              View →
                             </button>
                           </td>
                         </tr>
@@ -795,7 +838,7 @@ export default function App() {
                 {authMode === "login" ? "Sign In to Command Center" : "Create Workspace"}
               </button>
             </form>
-            {authError && <p style={{ color: "#fb7185", fontSize: 13, marginTop: 12 }}>{authError}</p>}
+            {authError && <p style={{ color: "var(--rose)", fontSize: 13, marginTop: 12 }}>{authError}</p>}
             <button
               type="button"
               className="btn ghost"
@@ -815,7 +858,12 @@ export default function App() {
       {showNewModal && (
         <div className="backdrop" onClick={() => setShowNewModal(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Create Voice Campaign</h3>
+            <div className="modal-header">
+              <h3>Create Voice Campaign</h3>
+              <button type="button" className="btn ghost btn-sm" onClick={() => setShowNewModal(false)}>
+                Close
+              </button>
+            </div>
             <form onSubmit={handleCreateCampaign}>
               <label>Campaign Name</label>
               <input value={newName} onChange={(e) => setNewName(e.target.value)} required placeholder="Q1 Outbound Sales" />
@@ -846,7 +894,12 @@ export default function App() {
       {showCsvModal && (
         <div className="backdrop" onClick={() => setShowCsvModal(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Upload Leads CSV</h3>
+            <div className="modal-header">
+              <h3>Upload Leads CSV</h3>
+              <button type="button" className="btn ghost btn-sm" onClick={() => setShowCsvModal(false)}>
+                Close
+              </button>
+            </div>
             <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
               Expected columns: <span className="mono">name, phone, details</span>. Do-Not-Call numbers are filtered automatically.
             </p>
@@ -865,7 +918,12 @@ export default function App() {
       {showTestCallModal && (
         <div className="backdrop" onClick={() => setShowTestCallModal(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Trigger Single Test Call</h3>
+            <div className="modal-header">
+              <h3>Trigger Single Test Call</h3>
+              <button type="button" className="btn ghost btn-sm" onClick={() => setShowTestCallModal(false)}>
+                Close
+              </button>
+            </div>
             <form onSubmit={handleTestCall}>
               <label>Recipient Name</label>
               <input value={testName} onChange={(e) => setTestName(e.target.value)} required placeholder="Akash" />
@@ -881,5 +939,6 @@ export default function App() {
       )}
 
       </div>
+    </>
   );
 }
